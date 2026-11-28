@@ -124,6 +124,22 @@ object SearchHistoryManager {
         return history
     }
 
+    fun removeSearch(context: Context, query: String): List<String> {
+        val history = getSearchHistory(context).filterNot { it.equals(query, ignoreCase = true) }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            if (history.isEmpty()) remove(SEARCH_HISTORY_KEY)
+            else putString(SEARCH_HISTORY_KEY, gson.toJson(history))
+        }
+        return history
+    }
+
+    fun clearSearchHistory(context: Context): List<String> {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            remove(SEARCH_HISTORY_KEY)
+        }
+        return emptyList()
+    }
+
     private fun normalize(values: List<String>): List<String> {
         val seen = mutableSetOf<String>()
         return values.map(String::trim).filter { value ->
@@ -155,16 +171,33 @@ data class StudyMarkInput(
     fun key(): String = "$type:$reference"
 }
 
+private val READER_ROUTE_REGEX = Regex(
+    "^(?:far_part|aim_chapter)/\\d+(?:\\?(?:(?:query|section)=[A-Za-z0-9._~%+-]*)(?:&(?:query|section)=[A-Za-z0-9._~%+-]*)*)?$"
+)
+private val AC_ROUTE_REGEX = Regex("^advisory_circulars/[A-Za-z0-9._~%+-]+$")
+private val VALID_STUDY_MARK_TYPES = setOf("far", "aim", "ac")
+private val REFERENCE_PUNCTUATION_REGEX = Regex("[^\\w\\s]")
+private val WHITESPACE_SPLIT_REGEX = Regex("\\s+")
+private val AIRSPACE_CLASS_REGEX = Regex("\\bclass\\s+([a-g])\\b", RegexOption.IGNORE_CASE)
+private val TWO_DIGIT_REGEX = Regex("^\\d{2}$")
+private val SEARCH_STOP_WORDS = setOf(
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
+    "has", "he", "in", "is", "it", "its", "of", "on", "that", "the", "to", "was",
+    "were", "will", "with", "or", "this", "which", "not", "but", "can", "all", "any"
+)
+private val AVIATION_TWO_CHAR_TOKENS = setOf(
+    "ac", "ad", "af", "at", "cg", "cl", "da", "dg", "dh", "dp", "el", "ga", "gs",
+    "hf", "hz", "ia", "if", "im", "ir", "lf", "mm", "no", "om", "pt", "rc", "rv",
+    "sn", "t1", "tf", "vr", "wa", "ws", "wx"
+)
+
 private fun normalizedStoredRoute(type: String, route: String): String? {
-    val readerRoute = Regex(
-        "^(?:far_part|aim_chapter)/\\d+(?:\\?(?:(?:query|section)=[A-Za-z0-9._~%+-]*)(?:&(?:query|section)=[A-Za-z0-9._~%+-]*)*)?$"
-    )
     return when (type) {
-        "far" -> route.takeIf { it.startsWith("far_part/") && it.matches(readerRoute) }
-        "aim" -> route.takeIf { it.startsWith("aim_chapter/") && it.matches(readerRoute) }
+        "far" -> route.takeIf { it.startsWith("far_part/") && it.matches(READER_ROUTE_REGEX) }
+        "aim" -> route.takeIf { it.startsWith("aim_chapter/") && it.matches(READER_ROUTE_REGEX) }
         "ac" -> when {
             route == "ac" || route == "advisory_circulars" -> "advisory_circulars"
-            route.matches(Regex("^advisory_circulars/[A-Za-z0-9._~%+-]+$")) -> route
+            route.matches(AC_ROUTE_REGEX) -> route
             else -> null
         }
         else -> null
@@ -190,47 +223,76 @@ object StudyMarkManager {
 
     private val markListType = object : TypeToken<List<StoredStudyMark>>() {}.type
 
+    @Volatile
+    private var cachedJson: String? = null
+    @Volatile
+    private var cachedMarks: List<StudyMark> = emptyList()
+    @Volatile
+    private var cachedByKey: Map<String, StudyMark> = emptyMap()
+
     private fun getPrefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
-    fun getStudyMarks(context: Context): List<StudyMark> {
-        val json = getPrefs(context).getString(STUDY_MARKS_KEY, null) ?: return emptyList()
-        return try {
-            gson.fromJson<List<StoredStudyMark>>(json, markListType).orEmpty()
-                .mapNotNull { stored ->
-                    val type = stored.type?.takeIf { it in setOf("far", "aim", "ac") }
-                        ?: return@mapNotNull null
-                    val reference = stored.reference?.takeIf { it.isNotBlank() }
-                        ?: return@mapNotNull null
-                    val title = stored.title?.takeIf { it.isNotBlank() }
-                        ?: return@mapNotNull null
-                    val route = stored.route?.let { normalizedStoredRoute(type, it) }
-                        ?: return@mapNotNull null
-                    val updatedAt = stored.updatedAt?.takeIf { it >= 0 }
-                        ?: return@mapNotNull null
-                    StudyMark(
-                        key = "$type:$reference",
-                        type = type,
-                        reference = reference,
-                        title = title,
-                        route = route,
-                        saved = stored.saved == true,
-                        highlighted = stored.highlighted == true,
-                        note = stored.note.orEmpty(),
-                        savedAt = stored.savedAt?.takeIf { it >= 0 },
-                        reviewedAt = stored.reviewedAt?.takeIf { it >= 0 },
-                        updatedAt = updatedAt
-                    )
-                }
-                .sortedByDescending { it.updatedAt }
-        } catch (_: Exception) {
-            emptyList()
+    private fun ensureCache(context: Context): Pair<List<StudyMark>, Map<String, StudyMark>> {
+        val json = getPrefs(context).getString(STUDY_MARKS_KEY, null)
+        if (json == null) {
+            synchronized(this) {
+                cachedJson = null
+                cachedMarks = emptyList()
+                cachedByKey = emptyMap()
+            }
+            return emptyList<StudyMark>() to emptyMap()
+        }
+        synchronized(this) {
+            if (json == cachedJson) {
+                return cachedMarks to cachedByKey
+            }
+            val parsed = try {
+                gson.fromJson<List<StoredStudyMark>>(json, markListType).orEmpty()
+                    .mapNotNull { stored ->
+                        val type = stored.type?.takeIf { it in VALID_STUDY_MARK_TYPES }
+                            ?: return@mapNotNull null
+                        val reference = stored.reference?.takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        val title = stored.title?.takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        val route = stored.route?.let { normalizedStoredRoute(type, it) }
+                            ?: return@mapNotNull null
+                        val updatedAt = stored.updatedAt?.takeIf { it >= 0 }
+                            ?: return@mapNotNull null
+                        StudyMark(
+                            key = "$type:$reference",
+                            type = type,
+                            reference = reference,
+                            title = title,
+                            route = route,
+                            saved = stored.saved == true,
+                            highlighted = stored.highlighted == true,
+                            note = stored.note.orEmpty(),
+                            savedAt = stored.savedAt?.takeIf { it >= 0 },
+                            reviewedAt = stored.reviewedAt?.takeIf { it >= 0 },
+                            updatedAt = updatedAt
+                        )
+                    }
+                    .sortedByDescending { it.updatedAt }
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val byKey = parsed.associateBy { it.key }
+            cachedJson = json
+            cachedMarks = parsed
+            cachedByKey = byKey
+            return parsed to byKey
         }
     }
 
+    fun getStudyMarks(context: Context): List<StudyMark> {
+        return ensureCache(context).first
+    }
+
     fun getStudyMark(context: Context, input: StudyMarkInput): StudyMark? {
-        return getStudyMarks(context).firstOrNull { it.key == input.key() }
+        return ensureCache(context).second[input.key()]
     }
 
     fun toggleSaved(context: Context, input: StudyMarkInput): List<StudyMark> {
@@ -257,6 +319,12 @@ object StudyMarkManager {
     fun markReviewed(context: Context, input: StudyMarkInput): List<StudyMark> {
         return upsert(context, input) { mark ->
             mark.copy(reviewedAt = System.currentTimeMillis())
+        }
+    }
+
+    fun toggleReviewed(context: Context, input: StudyMarkInput): List<StudyMark> {
+        return upsert(context, input) { mark ->
+            mark.copy(reviewedAt = if (mark.reviewedAt != null) null else System.currentTimeMillis())
         }
     }
 
@@ -297,7 +365,11 @@ object StudyMarkManager {
     }
 
     fun writeStudyMarks(context: Context, marks: List<StudyMark>) {
-        getPrefs(context).edit { putString(STUDY_MARKS_KEY, gson.toJson(marks)) }
+        val serialized = gson.toJson(marks)
+        cachedJson = serialized
+        cachedMarks = marks
+        cachedByKey = marks.associateBy { it.key }
+        getPrefs(context).edit { putString(STUDY_MARKS_KEY, serialized) }
     }
 }
 
@@ -585,31 +657,27 @@ object StudyPackManager {
 class DataRepository(private val context: Context) {
     private val gson = Gson()
     
-    // Cached data
-    private var _farParts: List<FARPart>? = null
-    private var _aimChapters: List<AIMChapter>? = null
-    private var _quizzes: List<Quiz>? = null
-    private var _flashcardDecks: List<FlashcardDeck>? = null
-    private var _pcgTerms: List<PCGTerm>? = null
-    private var _studyPaths: List<StudyPath>? = null
-    private var _advisoryCirculars: List<AdvisoryCircular>? = null
-    private var _acSearchIndex: ACInvertedIndex? = null
-    private var _sourceStatus: SourceStatusData? = null
+    // Thread-safe cached data
+    @Volatile private var _farIndex: FARIndex? = null
+    @Volatile private var _farParts: List<FARPart>? = null
+    private val _farPartsByNumber = java.util.concurrent.ConcurrentHashMap<Int, FARPart>()
+    @Volatile private var _aimIndex: AIMIndex? = null
+    @Volatile private var _aimChapters: List<AIMChapter>? = null
+    private val _aimChaptersByNumber = java.util.concurrent.ConcurrentHashMap<Int, AIMChapter>()
+    @Volatile private var _quizzes: List<Quiz>? = null
+    @Volatile private var _flashcardDecks: List<FlashcardDeck>? = null
+    @Volatile private var _pcgTerms: List<PCGTerm>? = null
+    @Volatile private var _studyPaths: List<StudyPath>? = null
+    @Volatile private var _advisoryCirculars: List<AdvisoryCircular>? = null
+    @Volatile private var _acSearchIndex: ACInvertedIndex? = null
+    @Volatile private var _sourceStatus: SourceStatusData? = null
     
-    // Helper to load JSON from assets
-    private fun loadJsonFromAssets(fileName: String): String? {
-        return try {
-            context.assets.open(fileName).bufferedReader().use { it.readText() }
-        } catch (e: IOException) {
-            e.printStackTrace()
-            null
-        }
-    }
-    
+    // Stream JSON directly into Gson without intermediate full-file String allocation.
     private inline fun <reified T> loadJson(fileName: String): T? {
-        val json = loadJsonFromAssets(fileName) ?: return null
         return try {
-            gson.fromJson(json, T::class.java)
+            context.assets.open(fileName).bufferedReader().use { reader ->
+                gson.fromJson(reader, T::class.java)
+            }
         } catch (e: Exception) {
             e.printStackTrace()
             null
@@ -617,82 +685,167 @@ class DataRepository(private val context: Context) {
     }
 
     private inline fun <reified T> requireJson(fileName: String): T {
-        val json = context.assets.open(fileName).bufferedReader().use { it.readText() }
-        return requireNotNull(gson.fromJson(json, T::class.java)) {
-            "Bundled data is empty: $fileName"
+        return context.assets.open(fileName).bufferedReader().use { reader ->
+            requireNotNull(gson.fromJson(reader, T::class.java)) {
+                "Bundled data is empty: $fileName"
+            }
         }
     }
 
     private fun loadACSearchIndex(): ACInvertedIndex {
         _acSearchIndex?.let { return it }
-
-        val type = object : TypeToken<ACInvertedIndex>() {}.type
-        val index = context.assets.open("search/inverted-index-ac.json")
-            .bufferedReader()
-            .use { reader ->
-                requireNotNull(gson.fromJson<ACInvertedIndex>(reader, type)) {
-                    "Bundled AC search index is empty"
+        synchronized(this) {
+            _acSearchIndex?.let { return it }
+            val type = object : TypeToken<ACInvertedIndex>() {}.type
+            val index = context.assets.open("search/inverted-index-ac.json")
+                .bufferedReader()
+                .use { reader ->
+                    requireNotNull(gson.fromJson<ACInvertedIndex>(reader, type)) {
+                        "Bundled AC search index is empty"
+                    }
                 }
+            require(index.isNotEmpty()) { "Bundled AC search index has no tokens" }
+            _acSearchIndex = index
+            return index
+        }
+    }
+
+    fun loadFARPart(partNumber: Int, forceRefresh: Boolean = false): Result<FARPart?> = runCatching {
+        if (!forceRefresh) {
+            _farPartsByNumber[partNumber]?.let { return@runCatching it }
+            _farParts?.firstOrNull { it.part == partNumber }?.let {
+                _farPartsByNumber[partNumber] = it
+                return@runCatching it
             }
-        require(index.isNotEmpty()) { "Bundled AC search index has no tokens" }
-        _acSearchIndex = index
-        return index
+        }
+
+        val index = if (forceRefresh) {
+            requireJson<FARIndex>("far/index.json").also { _farIndex = it }
+        } else {
+            _farIndex ?: requireJson<FARIndex>("far/index.json").also { _farIndex = it }
+        }
+        if (index.parts.none { it.part == partNumber }) {
+            return@runCatching null
+        }
+
+        val part = requireJson<FARPart>("far/part$partNumber.json")
+        _farPartsByNumber[partNumber] = part
+        part
     }
 
     fun loadFARParts(forceRefresh: Boolean = false): Result<List<FARPart>> = runCatching {
         if (!forceRefresh) {
             _farParts?.let { return@runCatching it }
         }
+        synchronized(this) {
+            if (!forceRefresh) {
+                _farParts?.let { return@runCatching it }
+            }
+            val index = requireJson<FARIndex>("far/index.json")
+            _farIndex = index
+            val parts = index.parts
+                .map { it.part }
+                .distinct()
+                .sorted()
+                .map { partNum ->
+                    if (!forceRefresh) {
+                        _farPartsByNumber[partNum]?.let { return@map it }
+                    }
+                    requireJson<FARPart>("far/part$partNum.json").also {
+                        _farPartsByNumber[partNum] = it
+                    }
+                }
+                .sortedBy { it.part }
+            _farParts = parts
+            if (forceRefresh) _searchCorpus = null
+            parts
+        }
+    }
 
-        val index = requireJson<FARIndex>("far/index.json")
-        val parts = index.parts
-            .map { it.part }
-            .distinct()
-            .sorted()
-            .map { requireJson<FARPart>("far/part$it.json") }
-            .sortedBy { it.part }
-        _farParts = parts
-        parts
+    fun loadAIMChapter(chapterNumber: Int, forceRefresh: Boolean = false): Result<AIMChapter?> = runCatching {
+        if (!forceRefresh) {
+            _aimChaptersByNumber[chapterNumber]?.let { return@runCatching it }
+            _aimChapters?.firstOrNull { it.chapter == chapterNumber }?.let {
+                _aimChaptersByNumber[chapterNumber] = it
+                return@runCatching it
+            }
+        }
+
+        val index = if (forceRefresh) {
+            requireJson<AIMIndex>("aim/index.json").also { _aimIndex = it }
+        } else {
+            _aimIndex ?: requireJson<AIMIndex>("aim/index.json").also { _aimIndex = it }
+        }
+        if (index.chapters.none { it.chapter == chapterNumber }) {
+            return@runCatching null
+        }
+
+        val chapter = requireJson<AIMChapter>("aim/chapter$chapterNumber.json")
+        _aimChaptersByNumber[chapterNumber] = chapter
+        chapter
     }
 
     fun loadAIMChapters(forceRefresh: Boolean = false): Result<List<AIMChapter>> = runCatching {
         if (!forceRefresh) {
             _aimChapters?.let { return@runCatching it }
         }
-
-        val index = requireJson<AIMIndex>("aim/index.json")
-        val chapters = index.chapters
-            .map { it.chapter }
-            .distinct()
-            .sorted()
-            .map { requireJson<AIMChapter>("aim/chapter$it.json") }
-            .sortedBy { it.chapter }
-        _aimChapters = chapters
-        chapters
+        synchronized(this) {
+            if (!forceRefresh) {
+                _aimChapters?.let { return@runCatching it }
+            }
+            val index = requireJson<AIMIndex>("aim/index.json")
+            _aimIndex = index
+            val chapters = index.chapters
+                .map { it.chapter }
+                .distinct()
+                .sorted()
+                .map { chapterNum ->
+                    if (!forceRefresh) {
+                        _aimChaptersByNumber[chapterNum]?.let { return@map it }
+                    }
+                    requireJson<AIMChapter>("aim/chapter$chapterNum.json").also {
+                        _aimChaptersByNumber[chapterNum] = it
+                    }
+                }
+                .sortedBy { it.chapter }
+            _aimChapters = chapters
+            if (forceRefresh) _searchCorpus = null
+            chapters
+        }
     }
 
     fun loadFlashcardDecks(forceRefresh: Boolean = false): Result<List<FlashcardDeck>> = runCatching {
         if (!forceRefresh) {
             _flashcardDecks?.let { return@runCatching it }
         }
-
-        val deckFiles = context.assets.list("flashcards")
-            ?.filter { it.endsWith(".json") }
-            ?.sorted()
-            .orEmpty()
-        val decks = deckFiles.map { requireJson<FlashcardDeck>("flashcards/$it") }
-        _flashcardDecks = decks
-        decks
+        synchronized(this) {
+            if (!forceRefresh) {
+                _flashcardDecks?.let { return@runCatching it }
+            }
+            val deckFiles = context.assets.list("flashcards")
+                ?.filter { it.endsWith(".json") }
+                ?.sorted()
+                .orEmpty()
+            val decks = deckFiles.map { requireJson<FlashcardDeck>("flashcards/$it") }
+            _flashcardDecks = decks
+            if (forceRefresh) _searchCorpus = null
+            decks
+        }
     }
 
     fun loadAdvisoryCirculars(forceRefresh: Boolean = false): Result<List<AdvisoryCircular>> = runCatching {
         if (!forceRefresh) {
             _advisoryCirculars?.let { return@runCatching it }
         }
-
-        val circulars = requireJson<AdvisoryCircularsData>("advisory-circulars/index.json").items
-        _advisoryCirculars = circulars
-        circulars
+        synchronized(this) {
+            if (!forceRefresh) {
+                _advisoryCirculars?.let { return@runCatching it }
+            }
+            val circulars = requireJson<AdvisoryCircularsData>("advisory-circulars/index.json").items
+            _advisoryCirculars = circulars
+            if (forceRefresh) _searchCorpus = null
+            circulars
+        }
     }
 
     fun loadAdvisoryCircularContent(advisoryCircular: AdvisoryCircular): Result<AdvisoryCircularContent?> {
@@ -706,10 +859,15 @@ class DataRepository(private val context: Context) {
         if (!forceRefresh) {
             _pcgTerms?.let { return@runCatching it }
         }
-
-        val terms = requireJson<PCGData>("aim/pcg.json").terms
-        _pcgTerms = terms
-        terms
+        synchronized(this) {
+            if (!forceRefresh) {
+                _pcgTerms?.let { return@runCatching it }
+            }
+            val terms = requireJson<PCGData>("aim/pcg.json").terms
+            _pcgTerms = terms
+            if (forceRefresh) _searchCorpus = null
+            terms
+        }
     }
 
     // FAR Parts
@@ -724,42 +882,45 @@ class DataRepository(private val context: Context) {
     
     // Quizzes
     fun getQuizzes(): List<Quiz> {
-        if (_quizzes != null) return _quizzes!!
-        
-        val quizFiles = listOf(
-            // Miscellaneous (show first)
-            "quizzes/hard-challenge.json",
-            // FAR
-            "quizzes/private-pilot-far.json",
-            "quizzes/airspace-quiz.json",
-            "quizzes/far-part43-maintenance.json",
-            "quizzes/far-part61-certification.json",
-            "quizzes/far-part67-medical.json",
-            "quizzes/far-part91-operating-rules.json",
-            "quizzes/far-part830-ntsb.json",
-            // AIM
-            "quizzes/aim-chapter1-navigation.json",
-            "quizzes/aim-chapter2-lighting-markings.json",
-            "quizzes/aim-chapter4-atc.json",
-            "quizzes/aim-chapter5-procedures.json",
-            "quizzes/aim-chapter6-emergency.json",
-            "quizzes/aim-chapter7-safety.json",
-            "quizzes/aim-chapter8-medical.json",
-            "quizzes/aim-chapter9-charts.json",
-            "quizzes/aim-chapter10-helicopter.json",
-            "quizzes/aim-chapter11-uas.json"
-        )
-        
-        val quizzes = mutableListOf<Quiz>()
-        for (file in quizFiles) {
-            val quiz = loadJson<Quiz>(file)
-            if (quiz != null) {
-                quizzes.add(quiz)
+        _quizzes?.let { return it }
+        synchronized(this) {
+            _quizzes?.let { return it }
+
+            val quizFiles = listOf(
+                // Miscellaneous (show first)
+                "quizzes/hard-challenge.json",
+                // FAR
+                "quizzes/private-pilot-far.json",
+                "quizzes/airspace-quiz.json",
+                "quizzes/far-part43-maintenance.json",
+                "quizzes/far-part61-certification.json",
+                "quizzes/far-part67-medical.json",
+                "quizzes/far-part91-operating-rules.json",
+                "quizzes/far-part830-ntsb.json",
+                // AIM
+                "quizzes/aim-chapter1-navigation.json",
+                "quizzes/aim-chapter2-lighting-markings.json",
+                "quizzes/aim-chapter4-atc.json",
+                "quizzes/aim-chapter5-procedures.json",
+                "quizzes/aim-chapter6-emergency.json",
+                "quizzes/aim-chapter7-safety.json",
+                "quizzes/aim-chapter8-medical.json",
+                "quizzes/aim-chapter9-charts.json",
+                "quizzes/aim-chapter10-helicopter.json",
+                "quizzes/aim-chapter11-uas.json"
+            )
+
+            val quizzes = mutableListOf<Quiz>()
+            for (file in quizFiles) {
+                val quiz = loadJson<Quiz>(file)
+                if (quiz != null) {
+                    quizzes.add(quiz)
+                }
             }
+
+            _quizzes = quizzes
+            return quizzes
         }
-        
-        _quizzes = quizzes
-        return _quizzes!!
     }
     
     // Flashcard Decks
@@ -768,11 +929,14 @@ class DataRepository(private val context: Context) {
     }
 
     fun getStudyPaths(): List<StudyPath> {
-        if (_studyPaths != null) return _studyPaths!!
-
-        val data = loadJson<StudyPathsData>("study-paths.json")
-        _studyPaths = data?.paths.orEmpty().filter { it.references.isNotEmpty() }
-        return _studyPaths!!
+        _studyPaths?.let { return it }
+        synchronized(this) {
+            _studyPaths?.let { return it }
+            val data = loadJson<StudyPathsData>("study-paths.json")
+            val paths = data?.paths.orEmpty().filter { it.references.isNotEmpty() }
+            _studyPaths = paths
+            return paths
+        }
     }
 
     fun getAdvisoryCirculars(): List<AdvisoryCircular> {
@@ -784,10 +948,13 @@ class DataRepository(private val context: Context) {
     }
 
     fun getSourceStatus(): SourceStatusData? {
-        if (_sourceStatus != null) return _sourceStatus
-
-        _sourceStatus = loadJson<SourceStatusData>("source-status.json")
-        return _sourceStatus
+        _sourceStatus?.let { return it }
+        synchronized(this) {
+            _sourceStatus?.let { return it }
+            val status = loadJson<SourceStatusData>("source-status.json")
+            _sourceStatus = status
+            return status
+        }
     }
     
     // PCG Terms
@@ -833,6 +1000,115 @@ class DataRepository(private val context: Context) {
         return Pair(aim, far)
     }
     
+    private data class IndexedSearchDoc(
+        val type: String,
+        val displayTitle: String,
+        val reference: String,
+        val link: String,
+        val snippetSource: String,
+        val lowerTitle: String,
+        val lowerDocument: String
+    )
+
+    @Volatile
+    private var _searchCorpus: List<IndexedSearchDoc>? = null
+
+    private fun getOrBuildSearchCorpus(
+        farParts: List<FARPart>,
+        aimChapters: List<AIMChapter>,
+        pcgTerms: List<PCGTerm>,
+        flashcardDecks: List<FlashcardDeck>,
+        advisoryCirculars: List<AdvisoryCircular>
+    ): List<IndexedSearchDoc> {
+        _searchCorpus?.let { return it }
+        synchronized(this) {
+            _searchCorpus?.let { return it }
+            val docs = ArrayList<IndexedSearchDoc>(9000)
+
+            fun normalizeForSearch(raw: String): String {
+                val lower = raw.lowercase()
+                val withAirspace = AIRSPACE_CLASS_REGEX.replace(lower) { m ->
+                    "${m.value} class_${m.groupValues[1].lowercase()}"
+                }
+                val dehyphenated = withAirspace.replace('-', ' ')
+                return "$withAirspace $dehyphenated"
+            }
+
+            fun addDoc(
+                type: String,
+                displayTitle: String,
+                searchTitle: String,
+                searchContent: String,
+                snippetSource: String,
+                reference: String,
+                link: String
+            ) {
+                val lowerTitle = searchTitle.lowercase()
+                val normalizedDoc = normalizeForSearch("$searchTitle $reference $searchContent")
+                docs.add(
+                    IndexedSearchDoc(
+                        type = type,
+                        displayTitle = displayTitle,
+                        reference = reference,
+                        link = link,
+                        snippetSource = snippetSource,
+                        lowerTitle = lowerTitle,
+                        lowerDocument = normalizedDoc
+                    )
+                )
+            }
+
+            fun farSectionSearchTitle(section: FARSection): String {
+                val normalizedReference = section.section.replace(REFERENCE_PUNCTUATION_REGEX, "")
+                return "${section.title} ${section.section} $normalizedReference far"
+            }
+
+            fun aimSectionSearchTitle(section: AIMSection): String {
+                val normalizedReference = section.section.replace(REFERENCE_PUNCTUATION_REGEX, "")
+                return "${section.section} $normalizedReference ${section.title} aim"
+            }
+
+            for (part in farParts) {
+                part.sections?.forEach { section ->
+                    val text = section.searchableText
+                    addDoc("far", "§ ${section.section} ${section.title}", farSectionSearchTitle(section), text, text, part.cfr, "far/${part.part}#${section.section}")
+                }
+                part.subparts?.forEach { subpart ->
+                    subpart.sections.forEach { section ->
+                        val text = section.searchableText
+                        addDoc("far", "§ ${section.section} ${section.title}", farSectionSearchTitle(section), text, text, part.cfr, "far/${part.part}#${section.section}")
+                    }
+                }
+                part.appendices?.forEach { appendix ->
+                    val text = appendix.searchableText
+                    addDoc("far", appendix.title, "${appendix.appendix} ${appendix.title} far", text, text, part.cfr, "far/${part.part}#${appendix.appendix}")
+                }
+            }
+            for (chapter in aimChapters) {
+                val ref = "AIM ${formatAIMChapterLabel(chapter.chapter)}"
+                for (section in chapter.sections) {
+                    val text = section.searchableText
+                    addDoc("aim", "${section.section} ${section.title}", aimSectionSearchTitle(section), text, text, ref, "aim/${chapter.chapter}#${section.section}")
+                }
+            }
+            for (term in pcgTerms) {
+                addDoc("pcg", term.term, term.term, term.definition, term.definition, "Pilot/Controller Glossary", "glossary#${term.term}")
+            }
+            for (deck in flashcardDecks) {
+                for (card in deck.cards) {
+                    val searchContent = "${card.back} ${card.reference} ${deck.title}"
+                    addDoc("flashcard", card.front, card.front, searchContent, card.back, card.reference, "flashcard_deck/${deck.id}")
+                }
+            }
+            for (ac in advisoryCirculars) {
+                val meta = advisoryCircularSearchText(ac)
+                addDoc("ac-idf", "AC ${ac.number} ${ac.title}", "AC ${ac.number} ${ac.title}", meta, ac.summary, "FAA Advisory Circular", "advisory_circulars#${ac.id}")
+            }
+            _searchCorpus = docs
+            return docs
+        }
+    }
+
     // Global search with TF-IDF relevance scoring
     fun search(query: String): List<SearchResult> {
         if (query.length < 2) return emptyList()
@@ -847,241 +1123,161 @@ class DataRepository(private val context: Context) {
         val advisoryCirculars = loadAdvisoryCirculars().getOrThrow()
         val acSearchIndex = loadACSearchIndex()
 
-        val referencePunctuation = Regex("[^\\w\\s]")
-        fun farSectionSearchTitle(section: FARSection): String {
-            val normalizedReference = section.section.replace(referencePunctuation, "")
-            return "${section.title} $normalizedReference"
-        }
-        
-        data class ScoredResult(val result: SearchResult, val score: Double)
-        val scoredResults = mutableListOf<ScoredResult>()
-        
-        // Collect all searchable documents for IDF calculation
-        val allDocs = mutableListOf<Pair<String, String>>() // title, content
-        
-        for (part in farParts) {
-            part.sections?.forEach { section ->
-                allDocs.add(farSectionSearchTitle(section) to section.searchableText)
-            }
-            part.subparts?.forEach { subpart ->
-                subpart.sections.forEach { section ->
-                    allDocs.add(farSectionSearchTitle(section) to section.searchableText)
-                }
-            }
-            part.appendices?.forEach { appendix ->
-                allDocs.add(appendix.title to appendix.searchableText)
-            }
-        }
-        for (chapter in aimChapters) {
-            for (section in chapter.sections) {
-                allDocs.add(section.title to section.searchableText)
-            }
-        }
-        for (term in pcgTerms) {
-            allDocs.add(term.term to term.definition)
-        }
-        for (deck in flashcardDecks) {
-            for (card in deck.cards) {
-                allDocs.add(card.front to "${card.back} ${card.reference} ${deck.title}")
-            }
-        }
-        for (ac in advisoryCirculars) {
-            allDocs.add("AC ${ac.number} ${ac.title}" to advisoryCircularSearchText(ac))
-        }
-        
-        val totalDocs = allDocs.size.toDouble()
-        
-        // Calculate document frequency for each token
+        val corpus = getOrBuildSearchCorpus(farParts, aimChapters, pcgTerms, flashcardDecks, advisoryCirculars)
+        val totalDocs = corpus.size.toDouble()
+
         val docFrequency = tokens.associateWith { token ->
-            allDocs.count { (title, content) ->
-                title.lowercase().contains(token) || content.lowercase().contains(token)
+            var count = 0
+            for (doc in corpus) {
+                if (doc.lowerDocument.contains(token)) count++
             }
-        }
-        
-        // Search FAR with scoring
-        for (part in farParts) {
-            part.sections?.forEach { section ->
-                val score = calculateTfIdfScore(farSectionSearchTitle(section), section.searchableText, tokens, docFrequency, totalDocs)
-                if (score > 0) {
-                    scoredResults.add(ScoredResult(
-                        SearchResult(
-                            type = "far",
-                            title = "§ ${section.section} ${section.title}",
-                            content = generateContextualSnippet(section.searchableText, lowercased),
-                            reference = part.cfr,
-                            link = "far/${part.part}#${section.section}"
-                        ),
-                        score
-                    ))
-                }
-            }
-            
-            part.subparts?.forEach { subpart ->
-                subpart.sections.forEach { section ->
-                    val score = calculateTfIdfScore(farSectionSearchTitle(section), section.searchableText, tokens, docFrequency, totalDocs)
-                    if (score > 0) {
-                        scoredResults.add(ScoredResult(
-                            SearchResult(
-                                type = "far",
-                                title = "§ ${section.section} ${section.title}",
-                                content = generateContextualSnippet(section.searchableText, lowercased),
-                                reference = part.cfr,
-                                link = "far/${part.part}#${section.section}"
-                            ),
-                            score
-                        ))
-                    }
-                }
-            }
-            part.appendices?.forEach { appendix ->
-                val score = calculateTfIdfScore(appendix.title, appendix.searchableText, tokens, docFrequency, totalDocs)
-                if (score > 0) {
-                    scoredResults.add(ScoredResult(
-                        SearchResult(
-                            type = "far",
-                            title = appendix.title,
-                            content = generateContextualSnippet(appendix.searchableText, lowercased),
-                            reference = part.cfr,
-                            link = "far/${part.part}#${appendix.appendix}"
-                        ),
-                        score
-                    ))
-                }
-            }
-        }
-        
-        // Search AIM with scoring
-        for (chapter in aimChapters) {
-            for (section in chapter.sections) {
-                val content = section.searchableText
-                val score = calculateTfIdfScore(section.title, content, tokens, docFrequency, totalDocs)
-                if (score > 0) {
-                    scoredResults.add(ScoredResult(
-                        SearchResult(
-                            type = "aim",
-                            title = "${section.section} ${section.title}",
-                            content = generateContextualSnippet(content, lowercased),
-                            reference = "AIM ${formatAIMChapterLabel(chapter.chapter)}",
-                            link = "aim/${chapter.chapter}#${section.section}"
-                        ),
-                        score
-                    ))
-                }
-            }
-        }
-        
-        // Search PCG with scoring
-        for (term in pcgTerms) {
-            val score = calculateTfIdfScore(term.term, term.definition, tokens, docFrequency, totalDocs)
-            if (score > 0) {
-                scoredResults.add(ScoredResult(
-                    SearchResult(
-                        type = "pcg",
-                        title = term.term,
-                        content = generateContextualSnippet(term.definition, lowercased),
-                        reference = "Pilot/Controller Glossary",
-                        link = "glossary#${term.term}"
-                    ),
-                    score
-                ))
-            }
+            count.coerceAtLeast(1)
         }
 
-        for (deck in flashcardDecks) {
-            for (card in deck.cards) {
-                val content = "${card.back} ${card.reference} ${deck.title}"
-                val score = calculateTfIdfScore(card.front, content, tokens, docFrequency, totalDocs)
-                if (score > 0) {
-                    scoredResults.add(ScoredResult(
-                        SearchResult(
-                            type = "flashcard",
-                            title = card.front,
-                            content = generateContextualSnippet(card.back, lowercased),
-                            reference = card.reference,
-                            link = "flashcard_deck/${deck.id}"
-                        ),
-                        score
-                    ))
-                }
+        data class ScoredCandidate(
+            val type: String,
+            val title: String,
+            val reference: String,
+            val link: String,
+            val snippetSource: String?,
+            val staticContent: String?,
+            val score: Double
+        )
+
+        val scoredCandidates = mutableListOf<ScoredCandidate>()
+
+        for (doc in corpus) {
+            if (doc.type == "ac-idf") continue
+            val score = calculateTfIdfScore(doc.lowerTitle, doc.lowerDocument, tokens, docFrequency, totalDocs)
+            if (score > 0) {
+                scoredCandidates.add(
+                    ScoredCandidate(
+                        type = doc.type,
+                        title = doc.displayTitle,
+                        reference = doc.reference,
+                        link = doc.link,
+                        snippetSource = doc.snippetSource,
+                        staticContent = null,
+                        score = score
+                    )
+                )
             }
         }
 
         // Search AC full text through compact postings, then rank with bundled metadata.
         for (candidate in rankAdvisoryCircularCandidates(tokens, acSearchIndex, advisoryCirculars)) {
             val ac = advisoryCirculars[candidate.documentId]
-            scoredResults.add(ScoredResult(
-                SearchResult(
+            scoredCandidates.add(
+                ScoredCandidate(
                     type = "ac",
                     title = "AC ${ac.number} ${ac.title}",
-                    content = if (candidate.matchedFullText) {
+                    reference = "FAA Advisory Circular",
+                    link = "advisory_circulars#${ac.id}",
+                    snippetSource = null,
+                    staticContent = if (candidate.matchedFullText) {
                         "Full-text match. ${ac.summary}"
                     } else {
                         ac.summary
                     },
-                    reference = "FAA Advisory Circular",
-                    link = "advisory_circulars#${ac.id}"
-                ),
-                candidate.score
-            ))
-        }
-        
-        // Sort by score descending and return top 50
-        return scoredResults
-            .sortedWith(
-                compareByDescending<ScoredResult> { it.score }
-                    .thenBy { it.result.type }
-                    .thenBy { it.result.reference }
-                    .thenBy { it.result.title }
+                    score = candidate.score
+                )
             )
-            .take(50)
-            .map { it.result }
+        }
+
+        // Sort by score descending, retain up to 50 per category so category filter chips never vanish
+        // when one catalog dominates, then generate contextual snippets only for displayed hits.
+        val sorted = scoredCandidates.sortedWith(
+            compareByDescending<ScoredCandidate> { it.score }
+                .thenBy { it.type }
+                .thenBy { it.reference }
+                .thenBy { it.title }
+        )
+        val perTypeCounts = mutableMapOf<String, Int>()
+        val selected = mutableListOf<ScoredCandidate>()
+        for (candidate in sorted) {
+            val count = perTypeCounts[candidate.type] ?: 0
+            if (count < 50) {
+                perTypeCounts[candidate.type] = count + 1
+                selected.add(candidate)
+            }
+        }
+
+        return selected.map { candidate ->
+            SearchResult(
+                type = candidate.type,
+                title = candidate.title,
+                content = candidate.staticContent
+                    ?: generateContextualSnippet(candidate.snippetSource.orEmpty(), lowercased, tokens),
+                reference = candidate.reference,
+                link = candidate.link
+            )
+        }
     }
-    
+
     /**
-     * Tokenize search query into individual terms
+     * Tokenize search query into individual terms, preserving aviation 2-char codes,
+     * part numbers, airspace classes, and split hyphenated words.
      */
     private fun tokenize(text: String): List<String> {
-        val stopWords = setOf("a", "an", "and", "are", "as", "at", "be", "by", "for", "from", 
-            "has", "he", "in", "is", "it", "its", "of", "on", "that", "the", "to", "was", 
-            "were", "will", "with", "or", "this", "which", "not", "but", "can", "all", "any")
-        return text.replace(Regex("[^\\w\\s]"), "")
-            .split(Regex("\\s+"))
-            .filter { it.length > 2 && it !in stopWords }
+        val tokens = LinkedHashSet<String>()
+        val remaining = AIRSPACE_CLASS_REGEX.replace(text) { match ->
+            tokens.add("class_${match.groupValues[1].lowercase()}")
+            " "
+        }
+        for (raw in remaining.split(WHITESPACE_SPLIT_REGEX)) {
+            if (raw.isBlank()) continue
+            val lower = raw.lowercase()
+            if (lower.contains('-') && lower.any { it.isLetter() }) {
+                for (part in lower.split('-')) {
+                    val cleanPart = part.replace(REFERENCE_PUNCTUATION_REGEX, "")
+                    if ((cleanPart.length > 2 && cleanPart !in SEARCH_STOP_WORDS) ||
+                        TWO_DIGIT_REGEX.matches(cleanPart) ||
+                        cleanPart in AVIATION_TWO_CHAR_TOKENS
+                    ) {
+                        tokens.add(cleanPart)
+                    }
+                }
+            } else {
+                val cleaned = lower.replace(REFERENCE_PUNCTUATION_REGEX, "")
+                if ((cleaned.length > 2 && cleaned !in SEARCH_STOP_WORDS) ||
+                    TWO_DIGIT_REGEX.matches(cleaned) ||
+                    cleaned in AVIATION_TWO_CHAR_TOKENS
+                ) {
+                    tokens.add(cleaned)
+                }
+            }
+        }
+        return tokens.toList()
     }
-    
+
     /**
-     * Calculate TF-IDF score for a document
+     * Calculate TF-IDF score for a pre-lowercased document
      */
     private fun calculateTfIdfScore(
-        title: String, 
-        content: String, 
-        tokens: List<String>, 
-        docFrequency: Map<String, Int>, 
+        lowerTitle: String,
+        lowerDocument: String,
+        tokens: List<String>,
+        docFrequency: Map<String, Int>,
         totalDocs: Double
     ): Double {
-        val text = "$title $content".lowercase()
         var score = 0.0
-        
+
         for (token in tokens) {
-            // Check if document contains this token
-            if (!text.contains(token)) return 0.0 // Must contain all tokens
-            
-            // Term frequency
-            val tf = countOccurrences(text, token)
+            if (!lowerDocument.contains(token)) return 0.0
+
+            val tf = countOccurrences(lowerDocument, token)
             val tfNormalized = if (tf > 0) 1 + kotlin.math.ln(tf.toDouble()) else 0.0
-            
-            // Inverse document frequency
+
             val df = docFrequency[token] ?: 1
-            val idf = kotlin.math.ln(totalDocs / df)
-            
+            val idf = kotlin.math.ln(totalDocs / df) + 1.0
+
             score += tfNormalized * idf
-            
-            // Boost for title matches (2x weight)
-            if (title.lowercase().contains(token)) {
+
+            if (lowerTitle.contains(token)) {
                 score += idf * 2
             }
         }
-        
+
         return score
     }
     
@@ -1116,11 +1312,29 @@ class DataRepository(private val context: Context) {
      * Generate a contextual snippet that shows the search term in context.
      * Finds the first occurrence of the search term and extracts surrounding text.
      */
-    private fun generateContextualSnippet(content: String, searchTerm: String, maxLength: Int = 200): String {
+    private fun generateContextualSnippet(
+        content: String,
+        searchTerm: String,
+        tokens: List<String> = emptyList(),
+        maxLength: Int = 200
+    ): String {
         if (content.isEmpty()) return ""
         
         val lowerContent = content.lowercase()
-        val matchIndex = lowerContent.indexOf(searchTerm)
+        var matchIndex = lowerContent.indexOf(searchTerm)
+        var matchLength = searchTerm.length
+
+        if (matchIndex == -1 && tokens.isNotEmpty()) {
+            for (token in tokens) {
+                val needle = token.replace('_', ' ')
+                val idx = lowerContent.indexOf(needle)
+                if (idx >= 0) {
+                    matchIndex = idx
+                    matchLength = needle.length
+                    break
+                }
+            }
+        }
         
         // If no match found, return the beginning of the content
         if (matchIndex == -1) {
@@ -1134,7 +1348,7 @@ class DataRepository(private val context: Context) {
         // Calculate snippet bounds - center around the match
         val halfLength = maxLength / 2
         var start = maxOf(0, matchIndex - halfLength)
-        var end = minOf(content.length, matchIndex + searchTerm.length + halfLength)
+        var end = minOf(content.length, matchIndex + matchLength + halfLength)
         
         // Adjust to not cut words - find word boundaries
         if (start > 0) {
