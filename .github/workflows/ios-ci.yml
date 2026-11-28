@@ -141,3 +141,17 @@ jobs:
             ${{ runner.temp }}/ios-test-evidence
           retention-days: 7
           if-no-files-found: ignore
+
+  ios-gate:
+    name: iOS simulator tests and device build
+    if: always()
+    needs: [test-and-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all iOS simulator tests and device build to succeed
+        env:
+          RESULT: ${{ needs.test-and-build.result }}
+        run: |
+          echo "iOS test-and-build result: $RESULT"
+          [[ "$RESULT" == "success" ]]
