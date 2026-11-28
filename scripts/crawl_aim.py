@@ -103,15 +103,56 @@ def load_figure_resolver(effective_date: str):
     return FigureResolver(catalog, fetch_page)
 
 
+MAX_AIM_IMAGE_DIMENSION = 2000
+QUANTIZE_PNG_THRESHOLD_BYTES = 100_000
+
+
+def _optimize_png(image: Image.Image, original: bytes | None = None) -> bytes:
+    """Cap oversized AIM figures and write compact PNGs without regressing size."""
+    resized = False
+    if max(image.size) > MAX_AIM_IMAGE_DIMENSION:
+        image = image.copy()
+        image.thumbnail(
+            (MAX_AIM_IMAGE_DIMENSION, MAX_AIM_IMAGE_DIMENSION),
+            Image.Resampling.LANCZOS,
+        )
+        resized = True
+
+    lossless = BytesIO()
+    image.save(lossless, format="PNG", optimize=True, compress_level=9)
+    best = lossless.getvalue()
+    if original is not None and not resized and len(original) < len(best):
+        best = original
+
+    if len(best) > QUANTIZE_PNG_THRESHOLD_BYTES and image.mode != "P":
+        candidate_source = image if image.mode in ("RGB", "RGBA") else image.convert("RGBA")
+        if candidate_source.mode == "RGBA":
+            alpha_min, _ = candidate_source.getchannel("A").getextrema()
+            if alpha_min == 255:
+                candidate_source = candidate_source.convert("RGB")
+        quantized = candidate_source.quantize(
+            colors=256,
+            method=Image.Quantize.FASTOCTREE,
+            dither=Image.Dither.NONE,
+        )
+        paletted = BytesIO()
+        quantized.save(paletted, format="PNG", optimize=True, compress_level=9)
+        paletted_bytes = paletted.getvalue()
+        if len(paletted_bytes) < len(best):
+            best = paletted_bytes
+
+    return best
+
+
 def normalize_image(content: bytes) -> bytes:
-    """Rasterize self-contained FAA SVG figures for every offline reader."""
+    """Rasterize self-contained FAA SVG figures and optimize PNGs for offline readers."""
     try:
         with Image.open(BytesIO(content)) as image:
             image.load()
             if image.format == "WEBP":
-                png = BytesIO()
-                image.convert("RGBA").save(png, format="PNG")
-                return png.getvalue()
+                return _optimize_png(image.convert("RGBA"))
+            if image.format == "PNG":
+                return _optimize_png(image, original=content)
         return content
     except (UnidentifiedImageError, OSError):
         pass
@@ -171,7 +212,9 @@ def normalize_image(content: bytes) -> bytes:
         raise ValueError("AIM SVG rendering exceeded 30 seconds") from error
     except subprocess.CalledProcessError as error:
         raise ValueError("AIM SVG could not be rendered") from error
-    return rendered.stdout
+    with Image.open(BytesIO(rendered.stdout)) as rendered_image:
+        rendered_image.load()
+        return _optimize_png(rendered_image, original=rendered.stdout)
 
 
 def fetch_page(url: str, retries: int = 5) -> str | None:

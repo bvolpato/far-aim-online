@@ -82,6 +82,14 @@ def test_complex_svg_cannot_hang_a_refresh(monkeypatch):
         crawl_aim.normalize_image(SVG_FIGURE)
 
 
+def test_normalize_image_caps_oversized_png_dimensions():
+    raw = BytesIO()
+    Image.new("RGB", (2600, 1300), "navy").save(raw, format="PNG")
+    normalized = crawl_aim.normalize_image(raw.getvalue())
+    with Image.open(BytesIO(normalized)) as result:
+        assert result.size == (2000, 1000)
+
+
 def test_duplicated_hand_signal_source_uses_distinct_verified_faa_figures(tmp_path, monkeypatch):
     cache = {}
     figure_html = []

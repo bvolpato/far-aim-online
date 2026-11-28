@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-11",
+  "updated": "2026-11-28",
   "total": 779,
   "counts": {
     "parsed": 731,
@@ -1086,7 +1086,6 @@
       "wordCount": 8612,
       "ocrPageCount": 0,
       "contentPath": "content/ac-120-98b.json",
-      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_120-98B.pdf",
       "sha256": "99c53b256636aa161822540131960e714af7798e30d875116751563ccc23ef94"
     },
     {
@@ -3395,14 +3394,15 @@
       "sha256": "c6f6ea932bd826cd15017e232774c3b1b7df1ae38ec92c6d48ed0eedc45ba62a"
     },
     {
-      "id": "ac-20-170",
+      "id": "ac-20-170a",
       "status": "parsed",
-      "pageCount": 66,
-      "extractedPageCount": 66,
-      "wordCount": 21750,
+      "pageCount": 37,
+      "extractedPageCount": 37,
+      "wordCount": 9296,
       "ocrPageCount": 0,
-      "contentPath": "content/ac-20-170.json",
-      "sha256": "798b40c9c5e7211cccd736750191780fd73542abdacb43d67928341059c02095"
+      "contentPath": "content/ac-20-170a.json",
+      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_20-170A.pdf",
+      "sha256": "02a5f7c5c7b759ec8add6a92371720e68d8dec6ce840b8ad7db824c3fd115bcc"
     },
     {
       "id": "ac-20-171",
@@ -7517,7 +7517,6 @@
       "wordCount": 46713,
       "ocrPageCount": 0,
       "contentPath": "content/ac-91-70d.json",
-      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_91-70D_CHG_1.pdf",
       "sha256": "20b2e3ed9bc054bbef3984def021a9904abbed1dd0c571bfc54d986c4597e8e1"
     },
     {
