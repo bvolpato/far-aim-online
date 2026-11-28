@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated": "2026-11-11",
+  "updated": "2026-11-28",
   "source": "Federal Aviation Administration Advisory Circulars",
   "description": "Current FAA advisory circular metadata library generated from the FAA current AC export and document list, with official FAA document pages and PDF links where published.",
   "items": [
@@ -3024,35 +3024,32 @@
       "extractedPageCount": 25
     },
     {
-      "id": "ac-20-170",
-      "number": "20-170",
-      "title": "Integrated Modular Avionics Development. Verification, Integration and Approval using RTCA/DO-297 and Technical Standard Order C153",
+      "id": "ac-20-170a",
+      "number": "20-170A",
+      "title": "Integrated Modular Avionics (IMA)",
       "status": "Active",
-      "issued": "2010-10-28",
-      "office": "AIR-120",
+      "issued": "2026-11-19",
+      "office": "AIR-686A",
       "category": "Aircraft Certification and Airworthiness",
-      "summary": "This advisory circular (AC) shows you how to obtain Federal Aviation Administration (FAA) airworthiness approval for the development, verification, and integration of an integrated modular avionics (IMA) system for installation into an aircraft or engine.",
+      "summary": "This advisory circular (AC) provides a means to demonstrate the airworthiness of integrated modular avionics (IMA) systems when integrated in a product, part, or appliance.",
       "relatedCfr": [],
-      "documentUrl": "https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/440279",
+      "documentUrl": "https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/1046116",
       "tags": [
         "20",
-        "air-120",
+        "air-686a",
         "aircraft certification and airworthiness",
         "integrated",
         "modular",
         "avionics",
-        "development",
-        "verification",
-        "integration",
-        "approval"
+        "ima"
       ],
-      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_20-170_with_chg_1.pdf",
+      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_20-170A.pdf",
       "contentStatus": "parsed",
-      "contentPath": "content/ac-20-170.json",
-      "pageCount": 66,
-      "wordCount": 21750,
-      "contentUpdated": "2026-07-14",
-      "extractedPageCount": 66
+      "contentPath": "content/ac-20-170a.json",
+      "pageCount": 37,
+      "extractedPageCount": 37,
+      "wordCount": 9296,
+      "contentUpdated": "2026-11-28"
     },
     {
       "id": "ac-20-171",
