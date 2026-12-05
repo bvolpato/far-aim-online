@@ -1,11 +1,11 @@
 {
   "title": "Federal Aviation Regulations (14 CFR) - Full Index",
   "description": "Complete Title 14 Code of Federal Regulations from eCFR",
-  "lastUpdated": "2026-11-23",
-  "fetchedAt": "2026-11-28",
+  "lastUpdated": "2026-12-02",
+  "fetchedAt": "2026-12-05",
   "effectiveDates": {
     "14": "2026-11-23",
-    "49": "2026-11-12"
+    "49": "2026-12-02"
   },
   "source": "eCFR (ecfr.gov)",
   "indexType": "full",
