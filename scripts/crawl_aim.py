@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Crawl AIM chapters, sections, and figures from the official FAA publication."""
 
+import argparse
 import json
 import math
 import re
@@ -17,7 +18,7 @@ from urllib.parse import urljoin, urlsplit
 import requests
 from bs4 import BeautifulSoup, NavigableString, Tag
 from lxml import etree
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageChops, UnidentifiedImageError
 from tqdm import tqdm
 
 from clean_data import clean_text
@@ -105,6 +106,16 @@ def load_figure_resolver(effective_date: str):
 
 MAX_AIM_IMAGE_DIMENSION = 2000
 QUANTIZE_PNG_THRESHOLD_BYTES = 100_000
+IMAGE_EQUIVALENCE_MEAN_DELTA = 1.5
+
+
+def _strip_opaque_alpha(image: Image.Image) -> Image.Image:
+    """Convert fully opaque RGBA images to RGB so lossless PNGs stay compact."""
+    if image.mode == "RGBA":
+        alpha_min, _ = image.getchannel("A").getextrema()
+        if alpha_min == 255:
+            return image.convert("RGB")
+    return image
 
 
 def _optimize_png(image: Image.Image, original: bytes | None = None) -> bytes:
@@ -118,18 +129,19 @@ def _optimize_png(image: Image.Image, original: bytes | None = None) -> bytes:
         )
         resized = True
 
+    compact_image = _strip_opaque_alpha(image)
     lossless = BytesIO()
-    image.save(lossless, format="PNG", optimize=True, compress_level=9)
+    compact_image.save(lossless, format="PNG", optimize=True, compress_level=9)
     best = lossless.getvalue()
     if original is not None and not resized and len(original) < len(best):
         best = original
 
-    if len(best) > QUANTIZE_PNG_THRESHOLD_BYTES and image.mode != "P":
-        candidate_source = image if image.mode in ("RGB", "RGBA") else image.convert("RGBA")
-        if candidate_source.mode == "RGBA":
-            alpha_min, _ = candidate_source.getchannel("A").getextrema()
-            if alpha_min == 255:
-                candidate_source = candidate_source.convert("RGB")
+    if len(best) > QUANTIZE_PNG_THRESHOLD_BYTES and compact_image.mode != "P":
+        candidate_source = (
+            compact_image
+            if compact_image.mode in ("RGB", "RGBA")
+            else _strip_opaque_alpha(compact_image.convert("RGBA"))
+        )
         quantized = candidate_source.quantize(
             colors=256,
             method=Image.Quantize.FASTOCTREE,
@@ -142,6 +154,46 @@ def _optimize_png(image: Image.Image, original: bytes | None = None) -> bytes:
             best = paletted_bytes
 
     return best
+
+
+def _images_visually_equivalent(existing: bytes, candidate: bytes) -> bool:
+    """Return True when an existing compact image matches the new raster visually."""
+    if existing == candidate:
+        return True
+    try:
+        with Image.open(BytesIO(existing)) as existing_img, Image.open(
+            BytesIO(candidate)
+        ) as candidate_img:
+            if existing_img.size != candidate_img.size:
+                return False
+            if max(existing_img.size) > MAX_AIM_IMAGE_DIMENSION:
+                return False
+            diff = ImageChops.difference(
+                existing_img.convert("RGBA"),
+                candidate_img.convert("RGBA"),
+            )
+            histogram = diff.histogram()
+    except (UnidentifiedImageError, OSError):
+        return False
+
+    total_samples = sum(histogram)
+    if total_samples == 0:
+        return True
+    max_delta = max((index % 256 for index, count in enumerate(histogram) if count), default=0)
+    if max_delta == 0:
+        return True
+    if len(existing) > max(int(len(candidate) * 1.15), len(candidate) + 4096):
+        return False
+    mean_delta = sum((index % 256) * count for index, count in enumerate(histogram)) / total_samples
+    return mean_delta < IMAGE_EQUIVALENCE_MEAN_DELTA
+
+
+def _write_json_if_changed(path: Path, payload: dict) -> bool:
+    rendered = json.dumps(payload, indent=2, ensure_ascii=False)
+    if path.is_file() and path.read_text(encoding="utf-8") == rendered:
+        return False
+    path.write_text(rendered, encoding="utf-8")
+    return True
 
 
 def normalize_image(content: bytes) -> bytes:
@@ -266,6 +318,8 @@ def download_image(url: str, save_path: Path, retries: int = 5) -> bool:
         raise RuntimeError(f"Expected AIM figure is blank: {url}")
 
     save_path.parent.mkdir(parents=True, exist_ok=True)
+    if save_path.is_file() and _images_visually_equivalent(save_path.read_bytes(), content):
+        return True
     save_path.write_bytes(content)
     return True
 
@@ -878,8 +932,62 @@ def remove_unused_images(chapters: list[dict]) -> None:
             shutil.rmtree(directory)
 
 
-def main():
+def _extract_edition(index_html: str, effective_date: str) -> dict[str, str]:
+    edition: dict[str, str] = {"effectiveDate": effective_date}
+    change_match = re.search(
+        r"\bChange:\s*(Change\s+\d+|Basic)",
+        BeautifulSoup(index_html, "lxml").get_text(" ", strip=True),
+    )
+    if change_match:
+        edition["change"] = change_match.group(1)
+    return edition
+
+
+def _existing_aim_snapshot_matches(edition: dict[str, str]) -> bool:
+    index_file = DATA_DIR / "index.json"
+    if not index_file.is_file():
+        return False
+    try:
+        existing_index = json.loads(index_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(existing_index, dict) or existing_index.get("edition") != edition:
+        return False
+    chapters = existing_index.get("chapters")
+    if not isinstance(chapters, list) or not chapters:
+        return False
+    for entry in chapters:
+        rel_file = entry.get("file") if isinstance(entry, dict) else None
+        if not isinstance(rel_file, str):
+            return False
+        chapter_path = DATA_DIR.parent / rel_file
+        if not chapter_path.is_file():
+            return False
+        try:
+            chapter_doc = json.loads(chapter_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        for section in chapter_doc.get("sections", []):
+            for figure in section.get("figures", []):
+                src = figure.get("src") if isinstance(figure, dict) else None
+                if not isinstance(src, str) or not src:
+                    return False
+                figure_path = IMAGES_DIR / src
+                if not figure_path.is_file() or figure_path.stat().st_size == 0:
+                    return False
+    return True
+
+
+def main(argv: list[str] | None = None):
     """Main function to crawl AIM."""
+    parser = argparse.ArgumentParser(description="Crawl FAA AIM chapters and figures.")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Recrawl all chapters and figures even if the FAA edition is unchanged.",
+    )
+    args = parser.parse_args([] if argv is None else argv)
+
     print("AIM Crawler - Downloading Aeronautical Information Manual")
     print("=" * 60)
 
@@ -896,6 +1004,13 @@ def main():
         sys.exit(1)
 
     effective_date = extract_effective_date(index_html)
+    edition = _extract_edition(index_html, effective_date)
+    if not args.force and _existing_aim_snapshot_matches(edition):
+        print(
+            f"AIM edition {effective_date} is already current; "
+            "skipping recrawl (pass --force to recrawl)."
+        )
+        return
 
     chapters = parse_aim_index(index_html)
     chapter_pages = parse_aim_chapter_links(index_html)
@@ -996,9 +1111,8 @@ def main():
     # Do not publish partially refreshed chapter data if any required section or figure failed.
     for chapter in chapter_documents:
         chapter_file = DATA_DIR / f"chapter{chapter['chapter']}.json"
-        with open(chapter_file, "w", encoding="utf-8") as f:
-            json.dump(chapter, f, indent=2, ensure_ascii=False)
-        print(f"  Saved {chapter_file}")
+        if _write_json_if_changed(chapter_file, chapter):
+            print(f"  Saved {chapter_file}")
     remove_unused_images(chapter_documents)
 
     # Create index file
@@ -1007,25 +1121,28 @@ def main():
         "description": "Official guide to basic flight information and ATC procedures",
         "lastUpdated": effective_date,
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
-        "edition": {"effectiveDate": effective_date},
+        "edition": edition,
         "source": "Federal Aviation Administration",
         "totalSections": total_sections,
         "totalImages": total_images,
         "chapters": all_chapters,
     }
-    change_match = re.search(
-        r"\bChange:\s*(Change\s+\d+|Basic)",
-        BeautifulSoup(index_html, "lxml").get_text(" ", strip=True),
-    )
-    if change_match:
-        index_data["edition"]["change"] = change_match.group(1)
     if figure_resolver is not None:
         index_data["figureSource"] = figure_resolver.catalog.provenance
 
     index_file = DATA_DIR / "index.json"
-    with open(index_file, "w", encoding="utf-8") as f:
-        json.dump(index_data, f, indent=2, ensure_ascii=False)
-    print(f"\nSaved AIM index to {index_file}")
+    if index_file.is_file():
+        try:
+            existing_index = json.loads(index_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            existing_index = None
+        if isinstance(existing_index, dict):
+            existing_without_fetched = {k: v for k, v in existing_index.items() if k != "fetchedAt"}
+            new_without_fetched = {k: v for k, v in index_data.items() if k != "fetchedAt"}
+            if existing_without_fetched == new_without_fetched and "fetchedAt" in existing_index:
+                index_data["fetchedAt"] = existing_index["fetchedAt"]
+    if _write_json_if_changed(index_file, index_data):
+        print(f"\nSaved AIM index to {index_file}")
 
     print(f"\n{'=' * 60}")
     print("Crawl complete!")
@@ -1036,4 +1153,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
