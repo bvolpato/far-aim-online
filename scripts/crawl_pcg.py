@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Crawl Pilot/Controller Glossary from official FAA HTML."""
 
+import argparse
 import json
 import re
 import sys
@@ -483,7 +484,31 @@ def parse_pcg(text: str) -> list[dict]:
     return expand_see_references(terms)
 
 
-def main():
+def _existing_pcg_matches(effective_date: str) -> bool:
+    output_file = DATA_DIR / "pcg.json"
+    if not output_file.is_file():
+        return False
+    try:
+        existing = json.loads(output_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return (
+        isinstance(existing, dict)
+        and existing.get("lastUpdated") == effective_date
+        and isinstance(existing.get("terms"), list)
+        and len(existing["terms"]) >= 1000
+    )
+
+
+def main(argv: list[str] | None = None):
+    parser = argparse.ArgumentParser(description="Crawl FAA Pilot/Controller Glossary.")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Recrawl all glossary pages even if the FAA edition is unchanged.",
+    )
+    args = parser.parse_args([] if argv is None else argv)
+
     print("PCG Crawler - Downloading Pilot/Controller Glossary")
     print("=" * 60)
 
@@ -494,6 +519,14 @@ def main():
 
     if not index_html:
         sys.exit(1)
+
+    effective_date = extract_effective_date(index_html)
+    if not args.force and _existing_pcg_matches(effective_date):
+        print(
+            f"PCG edition {effective_date} is already current; "
+            "skipping recrawl (pass --force to recrawl)."
+        )
+        return
 
     pages = parse_pcg_index(index_html)
     if not pages:
@@ -510,23 +543,24 @@ def main():
     terms = expand_see_references(merge_duplicate_terms(raw_terms))
     print(f"Found {len(terms)} terms")
 
-    # Save to JSON
+    # Save to JSON only when content changed
     output_file = DATA_DIR / "pcg.json"
-    with open(output_file, "w", encoding="utf-8") as f:
-        json.dump(
-            {
-                "title": "Pilot/Controller Glossary",
-                "source": PCG_INDEX_URL,
-                "lastUpdated": extract_effective_date(index_html),
-                "terms": terms,
-            },
-            f,
-            indent=2,
-            ensure_ascii=False,
-        )
-
-    print(f"Saved to {output_file}")
+    rendered = json.dumps(
+        {
+            "title": "Pilot/Controller Glossary",
+            "source": PCG_INDEX_URL,
+            "lastUpdated": effective_date,
+            "terms": terms,
+        },
+        indent=2,
+        ensure_ascii=False,
+    )
+    if not output_file.is_file() or output_file.read_text(encoding="utf-8") != rendered:
+        output_file.write_text(rendered, encoding="utf-8")
+        print(f"Saved to {output_file}")
+    else:
+        print(f"No changes to {output_file}")
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
