@@ -1,20 +1,20 @@
 {
   "version": 2,
-  "updated": "2026-11-28",
+  "updated": "2026-12-05",
   "source": "Federal Aviation Administration Advisory Circulars",
   "description": "Current FAA advisory circular metadata library generated from the FAA current AC export and document list, with official FAA document pages and PDF links where published.",
   "items": [
     {
-      "id": "ac-00-1-1b",
-      "number": "00-1.1B",
+      "id": "ac-00-1-1c",
+      "number": "00-1.1C",
       "title": "Public Aircraft Operations—Manned and Unmanned",
       "status": "Active",
-      "issued": "2018-09-21",
+      "issued": "2026-11-16",
       "office": "AFS-800",
       "category": "General Guidance",
-      "summary": "This AC provides information to assist in determining whether government-owned or government-contracted manned and unmanned aircraft operations conducted within the territory of the United States are public or civil aircraft operations under the statutory definition of “public aircraft” in Title 49 of the United States Code (49 U.S.C.)",
+      "summary": "This AC provides information to assist in determining whether government-owned or government-contracted manned and unmanned aircraft (UA) operations conducted within the territory of the United States are public or civil aircraft operations under the statutory definition of “public aircraft” in Title 49 of the United States Code (49 U.S.C.)",
       "relatedCfr": [],
-      "documentUrl": "https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/1034871",
+      "documentUrl": "https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/1046176",
       "tags": [
         "00",
         "afs-800",
@@ -24,13 +24,13 @@
         "manned",
         "unmanned"
       ],
-      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_00-1.1B.pdf",
+      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_00-1.1C.pdf",
       "contentStatus": "parsed",
-      "contentPath": "content/ac-00-1-1b.json",
-      "pageCount": 20,
-      "wordCount": 6509,
-      "contentUpdated": "2026-07-14",
-      "extractedPageCount": 20
+      "contentPath": "content/ac-00-1-1c.json",
+      "pageCount": 22,
+      "extractedPageCount": 22,
+      "wordCount": 7973,
+      "contentUpdated": "2026-12-05"
     },
     {
       "id": "ac-00-31a",
