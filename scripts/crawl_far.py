@@ -1093,9 +1093,32 @@ def main():
     crawled_parts.sort(key=lambda x: x["part"])
 
     # Publish JSON only after every source part and referenced figure succeeded.
+    # Preserve existing effectiveDate and skip writes for parts with unchanged content.
+    def write_json_if_changed(path: Path, payload: dict) -> bool:
+        rendered = json.dumps(payload, indent=2, ensure_ascii=False)
+        if path.is_file() and path.read_text(encoding="utf-8") == rendered:
+            return False
+        path.write_text(rendered, encoding="utf-8")
+        return True
+
+    def preserve_unchanged_field(path: Path, payload: dict, volatile_field: str) -> None:
+        if not path.is_file():
+            return
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(existing, dict) or volatile_field not in existing:
+            return
+        if {k: v for k, v in existing.items() if k != volatile_field} == {
+            k: v for k, v in payload.items() if k != volatile_field
+        }:
+            payload[volatile_field] = existing[volatile_field]
+
     for part_num, part_data in part_snapshots.items():
-        with open(DATA_DIR / f"part{part_num}.json", "w", encoding="utf-8") as f:
-            json.dump(part_data, f, indent=2, ensure_ascii=False)
+        part_path = DATA_DIR / f"part{part_num}.json"
+        preserve_unchanged_field(part_path, part_data, "effectiveDate")
+        write_json_if_changed(part_path, part_data)
 
     # Create index files
 
@@ -1112,8 +1135,9 @@ def main():
         "parts": crawled_parts,
     }
 
-    with open(DATA_DIR / "index.json", "w", encoding="utf-8") as f:
-        json.dump(full_index, f, indent=2, ensure_ascii=False)
+    full_index_path = DATA_DIR / "index.json"
+    preserve_unchanged_field(full_index_path, full_index, "fetchedAt")
+    write_json_if_changed(full_index_path, full_index)
 
     # Pilot index (filtered)
     pilot_index_parts = [p for p in crawled_parts if p.get("isPilotIndex", False)]
@@ -1128,8 +1152,9 @@ def main():
         "parts": pilot_index_parts,
     }
 
-    with open(DATA_DIR / "pilot-index.json", "w", encoding="utf-8") as f:
-        json.dump(pilot_index, f, indent=2, ensure_ascii=False)
+    pilot_index_path = DATA_DIR / "pilot-index.json"
+    preserve_unchanged_field(pilot_index_path, pilot_index, "fetchedAt")
+    write_json_if_changed(pilot_index_path, pilot_index)
 
     remove_unused_far_images(referenced_images)
 

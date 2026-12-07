@@ -145,3 +145,16 @@ def test_sitemap_includes_quiz_and_flashcard_detail_routes(
     entries = sitemap_entries(public_dir / "sitemap.xml")
     assert entries["https://faraim.online/quizzes/aim-chapter10-helicopter"] == "2026-06-07"
     assert entries["https://faraim.online/flashcards/far-definitions"] == "2026-06-07"
+
+
+def test_sitemap_uses_per_part_far_effective_date_when_present(
+    sitemap_data: tuple[Path, Path],
+) -> None:
+    data_dir, public_dir = sitemap_data
+    write_json(data_dir / "far" / "part172.json", {"part": 172, "effectiveDate": "2026-08-01"})
+
+    run_generator(data_dir, public_dir)
+
+    entries = sitemap_entries(public_dir / "sitemap.xml")
+    assert entries["https://faraim.online/far/1"] == "2026-08-13"
+    assert entries["https://faraim.online/far/172"] == "2026-08-01"

@@ -71,6 +71,9 @@ function writeGeneratedJSON(filePath, value) {
     }
     return;
   }
+  if (fs.existsSync(filePath) && fs.readFileSync(filePath, 'utf8') === generated) {
+    return;
+  }
   fs.writeFileSync(filePath, generated);
 }
 
