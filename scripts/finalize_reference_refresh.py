@@ -108,9 +108,10 @@ def update_source_status(root_dir: Path) -> dict:
 
 def main() -> None:
     status = update_source_status(ROOT_DIR)
-    (ROOT_DIR / "data/source-status.json").write_text(
-        json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    status_path = ROOT_DIR / "data/source-status.json"
+    rendered = json.dumps(status, ensure_ascii=False, indent=2) + "\n"
+    if not status_path.is_file() or status_path.read_text(encoding="utf-8") != rendered:
+        status_path.write_text(rendered, encoding="utf-8")
     for source in status["sources"]:
         if source["id"] in {"far", "aim", "pcg"}:
             print(f"{source['shortLabel']}: {source['lastUpdated']}, {source['coverage']}")

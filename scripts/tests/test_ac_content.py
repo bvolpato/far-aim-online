@@ -176,6 +176,8 @@ def test_failed_batch_preserves_cache_and_single_record_retry_stays_consistent(
     assert crawler.main(["--check"]) == 0
     after_index = json.loads(crawler.INDEX_PATH.read_text())
     assert [item["wordCount"] for item in after_index["items"]] == [200, 200]
+    after_coverage = json.loads(crawler.COVERAGE_PATH.read_text())
+    assert all("pdfUrl" not in entry for entry in after_coverage["items"])
 
 
 def test_missing_pdf_metadata_transport_failure_is_failed_not_unavailable(
