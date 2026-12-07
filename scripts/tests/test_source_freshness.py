@@ -256,3 +256,26 @@ def test_far_freshness_is_current_when_scoped_changes_are_older(tmp_path, monkey
     monkeypatch.setattr("check_source_freshness.fetch_json", latest)
 
     assert check_far(source_status, requests.Session()).status == "current"
+
+
+def test_far_freshness_respects_index_effective_dates_when_unchanged_parts_keep_prior_date(
+    tmp_path, monkeypatch
+):
+    import json
+
+    from check_source_freshness import check_far
+
+    source_status = far_snapshot(
+        tmp_path, monkeypatch, snapshot="2026-11-12", title49_snapshot="2026-11-12"
+    )
+    index_path = tmp_path / "far" / "index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    index["effectiveDates"] = {"14": "2026-11-23", "49": "2026-12-02"}
+    index_path.write_text(json.dumps(index), encoding="utf-8")
+
+    def latest(_session, url):
+        return {"meta": {"latest_issue_date": "2026-11-23" if "title-14" in url else "2026-12-02"}}
+
+    monkeypatch.setattr("check_source_freshness.fetch_json", latest)
+
+    assert check_far(source_status, requests.Session()).status == "current"
