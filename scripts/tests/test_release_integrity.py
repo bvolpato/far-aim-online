@@ -327,9 +327,15 @@ def test_release_versions_and_store_claims_match_source_status():
     android_version = re.search(r'versionName = "([^"]+)"', android_gradle)
     assert android_version and android_version.group(1) == app_version
     target_sdk = re.search(r"targetSdk = (\d+)", android_gradle)
-    compile_sdk = re.search(r"compileSdk = (\d+)", android_gradle)
+    compile_sdk = re.search(
+        r"compileSdk\s*(?:=\s*(\d+)|\{\s*version\s*=\s*release\((\d+)\))",
+        android_gradle,
+    )
+    compile_sdk_major = (
+        int(compile_sdk.group(1) or compile_sdk.group(2)) if compile_sdk else None
+    )
     assert target_sdk and int(target_sdk.group(1)) >= 36
-    assert compile_sdk and int(compile_sdk.group(1)) >= int(target_sdk.group(1))
+    assert compile_sdk_major is not None and compile_sdk_major >= int(target_sdk.group(1))
 
     ios_project = (ROOT_DIR / "mobile/ios/FARAIMPro.xcodeproj/project.pbxproj").read_text(
         encoding="utf-8"

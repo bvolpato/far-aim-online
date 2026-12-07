@@ -46,7 +46,11 @@ tasks.named("preBuild") {
 
 android {
     namespace = "com.faraimpro.app"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.faraimpro.app"
