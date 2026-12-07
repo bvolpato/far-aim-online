@@ -90,6 +90,82 @@ def test_normalize_image_caps_oversized_png_dimensions():
         assert result.size == (2000, 1000)
 
 
+def test_normalize_image_strips_opaque_alpha_from_webp():
+    raw = BytesIO()
+    Image.new("RGBA", (120, 60), (20, 40, 80, 255)).save(raw, format="WEBP")
+    normalized = crawl_aim.normalize_image(raw.getvalue())
+    with Image.open(BytesIO(normalized)) as result:
+        assert result.mode == "RGB"
+        assert result.size == (120, 60)
+
+
+def test_download_image_preserves_visually_equivalent_existing_png(tmp_path, monkeypatch):
+    url = "https://www.faa.gov/figure.png"
+    target = tmp_path / "figure.png"
+    existing = BytesIO()
+    Image.new("RGB", (100, 50), (10, 20, 30)).save(existing, format="PNG", compress_level=1)
+    existing_bytes = existing.getvalue()
+    target.write_bytes(existing_bytes)
+
+    fresh = BytesIO()
+    Image.new("RGBA", (100, 50), (10, 20, 30, 255)).save(fresh, format="PNG", compress_level=9)
+    monkeypatch.setattr(crawl_aim, "IMAGE_CACHE", {url: fresh.getvalue()})
+
+    assert crawl_aim.download_image(url, target) is True
+    assert target.read_bytes() == existing_bytes
+
+
+def test_aim_main_skips_unchanged_edition_without_touching_files(tmp_path, monkeypatch):
+    data_dir = tmp_path / "data" / "aim"
+    images_dir = tmp_path / "images"
+    data_dir.mkdir(parents=True)
+    (images_dir / "chapter1").mkdir(parents=True)
+    png = BytesIO()
+    Image.new("RGB", (20, 20), "navy").save(png, format="PNG")
+    (images_dir / "chapter1" / "section-1-1-1-img-1.png").write_bytes(png.getvalue())
+    (data_dir / "chapter1.json").write_text(
+        json.dumps(
+            {
+                "chapter": 1,
+                "title": "Air Navigation",
+                "sections": [
+                    {
+                        "section": "1-1-1",
+                        "figures": [{"src": "chapter1/section-1-1-1-img-1.png"}],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    index_text = json.dumps(
+        {
+            "lastUpdated": "2026-07-09",
+            "fetchedAt": "2026-11-28T00:00:00+00:00",
+            "edition": {"effectiveDate": "2026-07-09", "change": "Change 3"},
+            "chapters": [{"chapter": 1, "file": "aim/chapter1.json"}],
+        }
+    )
+    (data_dir / "index.json").write_text(index_text, encoding="utf-8")
+
+    fetched = []
+
+    def fake_fetch(url, retries=5):
+        fetched.append(url)
+        if url == crawl_aim.AIM_INDEX_URL:
+            return "<p>Effective: 7/9/26</p><p>Change: Change 3</p>"
+        raise AssertionError(f"Unexpected fetch for unchanged edition: {url}")
+
+    monkeypatch.setattr(crawl_aim, "fetch_page", fake_fetch)
+    monkeypatch.setattr(crawl_aim, "DATA_DIR", data_dir)
+    monkeypatch.setattr(crawl_aim, "IMAGES_DIR", images_dir)
+
+    crawl_aim.main()
+
+    assert fetched == [crawl_aim.AIM_INDEX_URL]
+    assert (data_dir / "index.json").read_text(encoding="utf-8") == index_text
+
+
 def test_duplicated_hand_signal_source_uses_distinct_verified_faa_figures(tmp_path, monkeypatch):
     cache = {}
     figure_html = []
