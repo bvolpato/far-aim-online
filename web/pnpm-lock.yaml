@@ -192,7 +192,6 @@ overrides:
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
   '@eslint/config-array@0.23.5>minimatch': 11.0.9
   eslint@10.14.0>minimatch: 11.0.9
-  '@typescript-eslint/typescript-estree@8.72.1>minimatch': 11.0.9
   '@typescript-eslint/typescript-estree@8.73.0>minimatch': 11.0.9
   '@babel/core@7.29.7>semver': 7.8.5
   '@babel/helper-compilation-targets@7.29.7>semver': 7.8.5
