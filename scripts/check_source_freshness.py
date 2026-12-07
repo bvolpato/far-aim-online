@@ -171,19 +171,35 @@ def check_far(source_status: dict[str, Any], session: requests.Session) -> Sourc
     if not snapshots[14] or set(snapshots[49]) != set(TITLE_49_PARTS):
         raise ValueError("Bundled FAR index must include Title 14 and all supported Title 49 parts")
 
+    index_effective = index.get("effectiveDates") if isinstance(index.get("effectiveDates"), dict) else {}
+    title14_verified = min(snapshots[14].values())
+    if isinstance(index_effective.get("14"), str):
+        title14_verified = max(title14_verified, parse_date(index_effective["14"]).isoformat())
+    title49_index_date = (
+        parse_date(index_effective["49"]).isoformat()
+        if isinstance(index_effective.get("49"), str)
+        else None
+    )
+
     latest_title14 = latest_ecfr_issue_date(fetch_json(session, ECFR_TITLE_14_VERSIONS_URL))
     remote_dates = [latest_title14]
     older_parts = []
-    if min(snapshots[14].values()) < latest_title14:
+    if title14_verified < latest_title14:
         older_parts.append(f"Title 14 (official issue {latest_title14})")
     for part in TITLE_49_PARTS:
         url = f"{ECFR_VERSIONS_URL.format(title=49)}?part={part}"
         latest = latest_ecfr_issue_date(fetch_json(session, url))
         remote_dates.append(latest)
-        if snapshots[49][part] < latest:
+        part_verified = snapshots[49][part]
+        if title49_index_date:
+            part_verified = max(part_verified, title49_index_date)
+        if part_verified < latest:
             older_parts.append(f"49 CFR Part {part} (official issue {latest})")
 
     local_dates = [value for parts in snapshots.values() for value in parts.values()]
+    for value in index_effective.values():
+        if isinstance(value, str):
+            local_dates.append(parse_date(value).isoformat())
     detail = (
         "Compared bundled effectiveDate values with complete eCFR issue metadata for "
         f"Title 14 and Title 49 parts {', '.join(map(str, TITLE_49_PARTS))}. "

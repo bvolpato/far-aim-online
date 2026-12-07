@@ -361,9 +361,10 @@ def load_json(path: Path) -> dict[str, Any]:
 
 def write_json(path: Path, value: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as file:
-        json.dump(value, file, ensure_ascii=False, indent=2)
-        file.write("\n")
+    rendered = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+    if path.is_file() and path.read_text(encoding="utf-8") == rendered:
+        return
+    path.write_text(rendered, encoding="utf-8")
 
 
 _POLICY_CACHE: tuple[Path, int, int, dict[str, Any]] | None = None
@@ -545,25 +546,42 @@ def crawl_item(
         fetched = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
         digest = hashlib.sha256(pdf_bytes).hexdigest()
         content_path = f"content/{item['id']}.json"
-        write_json(
-            output_dir / f"{item['id']}.json" if output_dir is not None else AC_DIR / content_path,
-            {
-                "version": 1,
-                "id": item["id"],
-                "number": item["number"],
-                "title": item["title"],
-                "status": status,
-                "fetched": fetched,
-                "documentUrl": item["documentUrl"],
-                "pdfUrl": pdf_url,
-                "sha256": digest,
-                "pageCount": page_count,
-                "extractedPageCount": len(pages),
-                "wordCount": words,
-                "ocrPageCount": ocr_page_count,
-                "pages": pages,
-            },
-        )
+        payload = {
+            "version": 1,
+            "id": item["id"],
+            "number": item["number"],
+            "title": item["title"],
+            "status": status,
+            "fetched": fetched,
+            "documentUrl": item["documentUrl"],
+            "pdfUrl": pdf_url,
+            "sha256": digest,
+            "pageCount": page_count,
+            "extractedPageCount": len(pages),
+            "wordCount": words,
+            "ocrPageCount": ocr_page_count,
+            "pages": pages,
+        }
+        unchanged = False
+        existing_content_path = AC_DIR / content_path
+        if existing_content_path.is_file():
+            try:
+                existing_payload = load_json(existing_content_path)
+            except (OSError, ValueError):
+                existing_payload = None
+            if (
+                isinstance(existing_payload, dict)
+                and "fetched" in existing_payload
+                and {k: v for k, v in existing_payload.items() if k != "fetched"}
+                == {k: v for k, v in payload.items() if k != "fetched"}
+            ):
+                payload["fetched"] = existing_payload["fetched"]
+                unchanged = True
+        if not unchanged or output_dir is None:
+            write_json(
+                output_dir / f"{item['id']}.json" if output_dir is not None else AC_DIR / content_path,
+                payload,
+            )
         return {
             "id": item["id"],
             "status": status,
@@ -574,6 +592,7 @@ def crawl_item(
             "contentPath": content_path,
             "pdfUrl": pdf_url,
             "sha256": digest,
+            "unchanged": unchanged,
         }
     except Exception as error:
         return {"id": item["id"], "status": "failed", "error": str(error)}
@@ -607,7 +626,7 @@ def update_index(
             item["pageCount"] = result["pageCount"]
             item["extractedPageCount"] = result["extractedPageCount"]
             item["wordCount"] = result["wordCount"]
-            if item["id"] in refreshed_ids:
+            if item["id"] in refreshed_ids and not result.get("unchanged"):
                 item["contentUpdated"] = updated
         else:
             for key in (
@@ -827,6 +846,14 @@ def main(argv: list[str] | None = None) -> int:
     remove_unreferenced_content(items)
     write_json(INDEX_PATH, index)
 
+    def coverage_entry(result: dict[str, Any]) -> dict[str, Any]:
+        # Keep coverage.json schema identical between freshly crawled and cached ACs.
+        return {
+            key: value
+            for key, value in result.items()
+            if key not in {"pdfUrl", "unchanged"}
+        }
+
     write_json(
         COVERAGE_PATH,
         {
@@ -834,7 +861,7 @@ def main(argv: list[str] | None = None) -> int:
             "updated": index.get("updated", today),
             "total": len(items),
             "counts": dict(sorted(counts.items())),
-            "items": results,
+            "items": [coverage_entry(result) for result in results],
         },
     )
     print("Coverage: " + ", ".join(f"{status}={count}" for status, count in sorted(counts.items())))

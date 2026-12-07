@@ -342,7 +342,8 @@ def finalize(
     summary_markdown = render_markdown(summary)
 
     for path, text in writes.items():
-        path.write_text(text, encoding="utf-8")
+        if not path.is_file() or path.read_text(encoding="utf-8") != text:
+            path.write_text(text, encoding="utf-8")
     summary_json_path.write_text(summary_json, encoding="utf-8")
     summary_markdown_path.write_text(summary_markdown, encoding="utf-8")
     return summary
