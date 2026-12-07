@@ -90,14 +90,20 @@ function generateSitemap(dataDir = DATA_DIR, publicDir = PUBLIC_DIR) {
   // 1. Process FAR Parts
   const farDir = path.join(dataDir, 'far');
   if (fs.existsSync(farDir)) {
-    const files = fs.readdirSync(farDir).filter(f => f.startsWith('part') && f.endsWith('.json'));
+    const files = fs
+      .readdirSync(farDir)
+      .filter(f => f.startsWith('part') && f.endsWith('.json'))
+      .sort();
     files.forEach(file => {
       try {
         const partData = loadJSON(path.join(farDir, file));
         const partNum = partData.part;
         urls.push({
           loc: `/far/${partNum}`,
-          lastmod: sourceDates.far,
+          lastmod: validateDate(
+            partData.effectiveDate || sourceDates.far,
+            `FAR Part ${partNum} effectiveDate`
+          ),
           priority: '0.8',
           changefreq: 'monthly'
         });
@@ -110,7 +116,10 @@ function generateSitemap(dataDir = DATA_DIR, publicDir = PUBLIC_DIR) {
   // 2. Process AIM Chapters
   const aimDir = path.join(dataDir, 'aim');
   if (fs.existsSync(aimDir)) {
-    const files = fs.readdirSync(aimDir).filter(f => f.startsWith('chapter') && f.endsWith('.json'));
+    const files = fs
+      .readdirSync(aimDir)
+      .filter(f => f.startsWith('chapter') && f.endsWith('.json'))
+      .sort();
     files.forEach(file => {
       try {
         const chapterData = loadJSON(path.join(aimDir, file));
@@ -165,7 +174,9 @@ function generateSitemap(dataDir = DATA_DIR, publicDir = PUBLIC_DIR) {
 
   const outputPath = path.join(publicDir, 'sitemap.xml');
   fs.mkdirSync(publicDir, { recursive: true });
-  fs.writeFileSync(outputPath, xml);
+  if (!fs.existsSync(outputPath) || fs.readFileSync(outputPath, 'utf8') !== xml) {
+    fs.writeFileSync(outputPath, xml);
+  }
   console.log(`Sitemap generated with ${urls.length} URLs at ${outputPath}`);
 }
 
