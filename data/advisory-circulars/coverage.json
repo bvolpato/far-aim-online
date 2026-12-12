@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-05",
+  "updated": "2026-12-12",
   "total": 779,
   "counts": {
     "parsed": 731,
@@ -1833,10 +1833,10 @@
       "status": "parsed",
       "pageCount": 72,
       "extractedPageCount": 72,
-      "wordCount": 19149,
+      "wordCount": 19148,
       "ocrPageCount": 0,
       "contentPath": "content/ac-150-5200-28g.json",
-      "sha256": "4abe7c43cba388b1e9222b82af6019d1a2fca424e9b8fa6a8e4ab19b68e7a593"
+      "sha256": "e6bc235b40a457e7792fdb55b94478a7872d9b0173312b2411d4584b4e8d8f18"
     },
     {
       "id": "ac-150-5200-29a",

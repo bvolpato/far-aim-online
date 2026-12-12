@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated": "2026-12-05",
+  "updated": "2026-12-12",
   "source": "Federal Aviation Administration Advisory Circulars",
   "description": "Current FAA advisory circular metadata library generated from the FAA current AC export and document list, with official FAA document pages and PDF links where published.",
   "items": [
@@ -18897,22 +18897,21 @@
     {
       "id": "ac-150-5200-28g",
       "number": "150/5200-28G",
-      "title": "Notice to Air Missions (NOTAMs) for Airport Operators",
+      "title": "Notices to Airmen (NOTAMs) for Airport Operators",
       "status": "Active",
       "issued": "2022-05-25",
       "office": "AAS-300",
       "category": "Airport Guidance",
-      "summary": "This AC contains standards and guidance for airport operators on the issuance of Notice to Air Missions (NOTAM).",
+      "summary": "This AC contains standards and guidance for airport operators on the issuance of Notices to Airmen (NOTAMs).",
       "relatedCfr": [],
       "documentUrl": "https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/1041033",
-      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/150-5200-28G-NOTAMs-2022.pdf",
+      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/150-5200-28G-NOTAMs-2022-rev.pdf",
       "tags": [
         "150",
         "aas-300",
         "airport guidance",
-        "notice",
-        "air",
-        "missions",
+        "notices",
+        "airmen",
         "notams",
         "airport",
         "operators"
@@ -18920,8 +18919,8 @@
       "contentStatus": "parsed",
       "contentPath": "content/ac-150-5200-28g.json",
       "pageCount": 72,
-      "wordCount": 19149,
-      "contentUpdated": "2026-07-14",
+      "wordCount": 19148,
+      "contentUpdated": "2026-12-12",
       "extractedPageCount": 72
     },
     {
