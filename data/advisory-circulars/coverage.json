@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-05",
+  "updated": "2026-12-19",
   "total": 779,
   "counts": {
     "parsed": 731,
@@ -1833,10 +1833,10 @@
       "status": "parsed",
       "pageCount": 72,
       "extractedPageCount": 72,
-      "wordCount": 19149,
+      "wordCount": 19148,
       "ocrPageCount": 0,
       "contentPath": "content/ac-150-5200-28g.json",
-      "sha256": "4abe7c43cba388b1e9222b82af6019d1a2fca424e9b8fa6a8e4ab19b68e7a593"
+      "sha256": "e6bc235b40a457e7792fdb55b94478a7872d9b0173312b2411d4584b4e8d8f18"
     },
     {
       "id": "ac-150-5200-29a",
@@ -2669,14 +2669,14 @@
       "sha256": "49cd3a533e9df596aa1670e0827f94a5b213b0d1fab9c014286ad80953c68d10"
     },
     {
-      "id": "ac-150-5370-10h",
+      "id": "ac-150-5370-10j",
       "status": "parsed",
-      "pageCount": 727,
-      "extractedPageCount": 727,
-      "wordCount": 297795,
+      "pageCount": 819,
+      "extractedPageCount": 819,
+      "wordCount": 255927,
       "ocrPageCount": 0,
-      "contentPath": "content/ac-150-5370-10h.json",
-      "sha256": "5b573a0979564a49bc052c2c84cc774218155b691e4511722aeb42969bededef"
+      "contentPath": "content/ac-150-5370-10j.json",
+      "sha256": "d594e050ff73c683830a6d44350b587f7e6781fc1e599ecf00bc7c46355e07fa"
     },
     {
       "id": "ac-150-5370-11b",
@@ -3809,14 +3809,14 @@
       "sha256": "e48edf0147c53e56317f34dafc142dd01d7ae78b5074c84a0c16176c245563b5"
     },
     {
-      "id": "ac-20-68b",
+      "id": "ac-20-68c",
       "status": "parsed",
-      "pageCount": 6,
-      "extractedPageCount": 6,
-      "wordCount": 995,
-      "ocrPageCount": 0,
-      "contentPath": "content/ac-20-68b.json",
-      "sha256": "d28c85d229888c39b895ac27e8c7bf5bc70bd49c54b4728827efd605be774906"
+      "pageCount": 7,
+      "extractedPageCount": 7,
+      "wordCount": 1554,
+      "ocrPageCount": 2,
+      "contentPath": "content/ac-20-68c.json",
+      "sha256": "619d085658bc043b62505847a716ee8ba229758008d165b7238450c87566ee4c"
     },
     {
       "id": "ac-20-69",
