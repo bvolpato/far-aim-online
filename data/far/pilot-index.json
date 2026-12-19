@@ -1,11 +1,11 @@
 {
   "title": "Federal Aviation Regulations - Pilot Index",
   "description": "CFR parts commonly found in pilot reference manuals (ASA FAR/AIM)",
-  "lastUpdated": "2026-12-02",
-  "fetchedAt": "2026-12-05",
+  "lastUpdated": "2026-12-15",
+  "fetchedAt": "2026-12-19",
   "effectiveDates": {
-    "14": "2026-11-23",
-    "49": "2026-12-02"
+    "14": "2026-12-11",
+    "49": "2026-12-15"
   },
   "source": "eCFR (ecfr.gov)",
   "indexType": "pilot",

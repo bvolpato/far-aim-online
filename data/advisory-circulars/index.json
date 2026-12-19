@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated": "2026-12-05",
+  "updated": "2026-12-19",
   "source": "Federal Aviation Administration Advisory Circulars",
   "description": "Current FAA advisory circular metadata library generated from the FAA current AC export and document list, with official FAA document pages and PDF links where published.",
   "items": [
@@ -1215,19 +1215,19 @@
       "extractedPageCount": 1
     },
     {
-      "id": "ac-20-68b",
-      "number": "20-68B",
+      "id": "ac-20-68c",
+      "number": "20-68C",
       "title": "Recommended Radiation Safety Precautions for Ground Operation of Airborne Weather Radar",
       "status": "Active",
-      "issued": "1980-08-08",
-      "office": "AFS-360",
+      "issued": "2026-12-07",
+      "office": "AFS-300",
       "category": "Aircraft Certification and Airworthiness",
-      "summary": "Sets forth recommended radiation safety precautions for ground operation of airborne weather radar.",
+      "summary": "This AC sets forth recommended radiation safety precautions to be taken by personnel when operating airborne weather radar on the ground.",
       "relatedCfr": [],
-      "documentUrl": "https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/22027",
+      "documentUrl": "https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/1046237",
       "tags": [
         "20",
-        "afs-360",
+        "afs-300",
         "aircraft certification and airworthiness",
         "recommended",
         "radiation",
@@ -1237,13 +1237,13 @@
         "operation",
         "airborne"
       ],
-      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_20-68B.pdf",
+      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_20-68C.pdf",
       "contentStatus": "parsed",
-      "contentPath": "content/ac-20-68b.json",
-      "pageCount": 6,
-      "wordCount": 995,
-      "contentUpdated": "2026-07-14",
-      "extractedPageCount": 6
+      "contentPath": "content/ac-20-68c.json",
+      "pageCount": 7,
+      "extractedPageCount": 7,
+      "wordCount": 1554,
+      "contentUpdated": "2026-12-19"
     },
     {
       "id": "ac-20-69",
@@ -18897,22 +18897,21 @@
     {
       "id": "ac-150-5200-28g",
       "number": "150/5200-28G",
-      "title": "Notice to Air Missions (NOTAMs) for Airport Operators",
+      "title": "Notices to Airmen (NOTAMs) for Airport Operators",
       "status": "Active",
       "issued": "2022-05-25",
       "office": "AAS-300",
       "category": "Airport Guidance",
-      "summary": "This AC contains standards and guidance for airport operators on the issuance of Notice to Air Missions (NOTAM).",
+      "summary": "This AC contains standards and guidance for airport operators on the issuance of Notices to Airmen (NOTAMs).",
       "relatedCfr": [],
       "documentUrl": "https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/1041033",
-      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/150-5200-28G-NOTAMs-2022.pdf",
+      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/150-5200-28G-NOTAMs-2022-rev.pdf",
       "tags": [
         "150",
         "aas-300",
         "airport guidance",
-        "notice",
-        "air",
-        "missions",
+        "notices",
+        "airmen",
         "notams",
         "airport",
         "operators"
@@ -18920,8 +18919,8 @@
       "contentStatus": "parsed",
       "contentPath": "content/ac-150-5200-28g.json",
       "pageCount": 72,
-      "wordCount": 19149,
-      "contentUpdated": "2026-07-14",
+      "wordCount": 19148,
+      "contentUpdated": "2026-12-19",
       "extractedPageCount": 72
     },
     {
@@ -21416,17 +21415,16 @@
       "extractedPageCount": 95
     },
     {
-      "id": "ac-150-5370-10h",
-      "number": "150/5370-10H",
-      "title": "Standard Specifications for Construction of Airports",
+      "id": "ac-150-5370-10j",
+      "number": "150/5370-10J",
+      "title": "Standard Specifications for Construction of Airfields",
       "status": "Active",
-      "issued": "2018-12-21",
+      "issued": "2026-12-18",
       "office": "AAS-100",
       "category": "Airport Guidance",
-      "summary": "The standard specifications contained in this advisory circular (AC) relate to materials and methods used for construction on airports.",
+      "summary": "The guide specifications contained in this Advisory Circular (AC) relate to materials and methods used for construction on airfields.",
       "relatedCfr": [],
-      "documentUrl": "https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/1035128",
-      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/150-5370-10H.pdf",
+      "documentUrl": "https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/1046256",
       "tags": [
         "150",
         "aas-100",
@@ -21434,14 +21432,15 @@
         "standard",
         "specifications",
         "construction",
-        "airports"
+        "airfields"
       ],
+      "pdfUrl": "https://www.faa.gov/documentLibrary/media/Advisory_Circular/150-5370-10J-construction.pdf",
       "contentStatus": "parsed",
-      "contentPath": "content/ac-150-5370-10h.json",
-      "pageCount": 727,
-      "wordCount": 297795,
-      "contentUpdated": "2026-07-14",
-      "extractedPageCount": 727
+      "contentPath": "content/ac-150-5370-10j.json",
+      "pageCount": 819,
+      "extractedPageCount": 819,
+      "wordCount": 255927,
+      "contentUpdated": "2026-12-19"
     },
     {
       "id": "ac-150-5370-11b",
